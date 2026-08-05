@@ -1,0 +1,289 @@
+import { useChat } from "@ai-sdk/react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { BookOpenCheck, SearchX } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import logo from "@/assets/logo.png";
+import { AppShell } from "@/components/app-shell";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
+import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import {
+  PromptInput,
+  PromptInputFooter,
+  PromptInputSubmit,
+  PromptInputTextarea,
+} from "@/components/ai-elements/prompt-input";
+import { Shimmer } from "@/components/ai-elements/shimmer";
+import {
+  createThread,
+  getThread,
+  loadSettings,
+  loadThreads,
+  removeThread,
+  titleFrom,
+  upsertThread,
+  type Thread,
+} from "@/lib/threads";
+
+export const Route = createFileRoute("/c/$threadId")({
+  head: () => ({
+    meta: [
+      { title: "Chat — DocGround" },
+      {
+        name: "description",
+        content: "Ask questions about your uploaded documents and get answers with source citations.",
+      },
+      { property: "og:title", content: "Chat — DocGround" },
+      {
+        property: "og:description",
+        content: "Grounded answers from your own document set, never open-domain guesses.",
+      },
+    ],
+  }),
+  component: ChatPage,
+});
+
+type SourceRef = {
+  source: string;
+  chunkIndex: number;
+  totalChunks: number;
+  similarity: number;
+};
+
+function sourcesOf(message: UIMessage): { grounded: boolean; sources: SourceRef[] } | null {
+  for (const part of message.parts) {
+    if (part.type === "data-sources") {
+      return (part as { data: { grounded: boolean; sources: SourceRef[] } }).data;
+    }
+  }
+  return null;
+}
+
+function textOf(message: UIMessage): string {
+  return message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+function ChatPage() {
+  const { threadId } = Route.useParams();
+  const navigate = useNavigate();
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const stored = loadThreads();
+    const current = stored.find((thread) => thread.id === threadId);
+    if (!current) {
+      const fresh: Thread = { id: threadId, title: "New conversation", updatedAt: Date.now(), messages: [] };
+      upsertThread(fresh);
+      setThreads([fresh, ...stored]);
+      setInitialMessages([]);
+      return;
+    }
+    setThreads(stored);
+    setInitialMessages(current.messages);
+  }, [threadId]);
+
+  if (initialMessages === null) {
+    return (
+      <AppShell threads={threads} activeThreadId={threadId}>
+        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+          Loading conversation…
+        </div>
+      </AppShell>
+    );
+  }
+
+  return (
+    <ChatWindow
+      key={threadId}
+      threadId={threadId}
+      initialMessages={initialMessages}
+      threads={threads}
+      onThreadsChange={setThreads}
+      onNewThread={() => {
+        const thread = createThread();
+        void navigate({ to: "/c/$threadId", params: { threadId: thread.id } });
+      }}
+      onDeleteThread={(id) => {
+        removeThread(id);
+        const remaining = loadThreads();
+        setThreads(remaining);
+        if (id === threadId) {
+          const next = remaining[0] ?? createThread();
+          void navigate({ to: "/c/$threadId", params: { threadId: next.id }, replace: true });
+        }
+      }}
+      textareaRef={textareaRef}
+    />
+  );
+}
+
+type ChatWindowProps = {
+  threadId: string;
+  initialMessages: UIMessage[];
+  threads: Thread[];
+  onThreadsChange: (threads: Thread[]) => void;
+  onNewThread: () => void;
+  onDeleteThread: (id: string) => void;
+  textareaRef: React.MutableRefObject<HTMLTextAreaElement | null>;
+};
+
+function ChatWindow({
+  threadId,
+  initialMessages,
+  threads,
+  onThreadsChange,
+  onNewThread,
+  onDeleteThread,
+  textareaRef,
+}: ChatWindowProps) {
+  const [input, setInput] = useState("");
+
+  const { messages, sendMessage, status } = useChat({
+    id: threadId,
+    messages: initialMessages,
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      prepareSendMessagesRequest: ({ messages: outgoing }) => {
+        const settings = loadSettings();
+        return {
+          body: {
+            messages: outgoing,
+            topK: settings.topK,
+            mode: settings.mode,
+            webhookUrl: settings.webhookUrl,
+          },
+        };
+      },
+    }),
+    onError: () => toast.error("Something went wrong — try asking again."),
+  });
+
+  const isBusy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    if (!isBusy) textareaRef.current?.focus();
+  }, [isBusy, threadId, textareaRef]);
+
+  useEffect(() => {
+    if (messages.length === 0 || isBusy) return;
+    const existing = getThread(threadId);
+    upsertThread({
+      id: threadId,
+      title: existing?.title && existing.title !== "New conversation" ? existing.title : titleFrom(messages),
+      updatedAt: Date.now(),
+      messages,
+    });
+    onThreadsChange(loadThreads());
+  }, [messages, isBusy, threadId, onThreadsChange]);
+
+  const handleSubmit = useCallback(
+    (_message: unknown, event: React.FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const text = input.trim();
+      if (!text || isBusy) return;
+      setInput("");
+      void sendMessage({ text });
+    },
+    [input, isBusy, sendMessage],
+  );
+
+  return (
+    <AppShell
+      threads={threads}
+      activeThreadId={threadId}
+      onNewThread={onNewThread}
+      onDeleteThread={onDeleteThread}
+    >
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Conversation className="flex-1">
+          <ConversationContent className="mx-auto w-full max-w-2xl px-4 py-8">
+            {messages.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <img src={logo} alt="" width={48} height={48} className="h-12 w-12" loading="lazy" />
+                <h1 className="text-lg font-semibold">Ask me anything about your documents</h1>
+                <p className="max-w-sm text-sm text-muted-foreground">
+                  I only answer from the files you've added. If it isn't in them, I'll say so.
+                </p>
+              </div>
+            ) : null}
+
+            {messages.map((message) => {
+              const meta = sourcesOf(message);
+              const body = textOf(message);
+              return (
+                <div key={message.id} className="mb-6">
+                  <Message from={message.role}>
+                    <MessageContent>
+                      <MessageResponse>{body}</MessageResponse>
+                    </MessageContent>
+                  </Message>
+
+                  {message.role === "assistant" && meta ? (
+                    <div className="mt-2 space-y-1 pl-1">
+                      <p
+                        className={
+                          meta.grounded
+                            ? "flex items-center gap-1.5 text-xs text-grounded"
+                            : "flex items-center gap-1.5 text-xs text-muted-foreground"
+                        }
+                      >
+                        {meta.grounded ? (
+                          <BookOpenCheck className="h-3.5 w-3.5" />
+                        ) : (
+                          <SearchX className="h-3.5 w-3.5" />
+                        )}
+                        {meta.grounded ? "Answered from your documents" : "No matching passage found"}
+                      </p>
+                      {meta.sources.map((source) => (
+                        <p
+                          key={`${source.source}-${source.chunkIndex}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          Source: {source.source} · part {source.chunkIndex + 1} of {source.totalChunks} ·{" "}
+                          {Math.round(source.similarity * 100)}% match
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+
+            {status === "submitted" ? (
+              <div aria-live="polite">
+                <Shimmer className="text-sm">Searching your documents…</Shimmer>
+              </div>
+            ) : null}
+          </ConversationContent>
+          <ConversationScrollButton />
+        </Conversation>
+
+        <div className="border-t border-border bg-background/80 px-4 py-4">
+          <div className="mx-auto w-full max-w-2xl">
+            <PromptInput onSubmit={handleSubmit}>
+              <PromptInputTextarea
+                ref={textareaRef}
+                autoFocus
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="Ask about your documents…"
+                disabled={isBusy}
+              />
+              <PromptInputFooter className="justify-end">
+                <PromptInputSubmit status={status} disabled={isBusy || input.trim().length === 0} />
+              </PromptInputFooter>
+            </PromptInput>
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
+}
