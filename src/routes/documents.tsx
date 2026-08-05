@@ -36,7 +36,7 @@ type DocRow = {
   chunk_count: number;
   status: string;
   error_message: string | null;
-  created_at: string;
+  ingested_at: string;
 };
 
 function formatBytes(bytes: number) {
@@ -56,8 +56,8 @@ function DocumentsPage() {
   const refresh = useCallback(async () => {
     const { data, error } = await supabase
       .from("documents")
-      .select("id, source, file_type, byte_size, chunk_count, status, error_message, created_at")
-      .order("created_at", { ascending: false });
+      .select("id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at")
+      .order("ingested_at", { ascending: false });
     if (error) {
       toast.error("Could not load your documents.");
     } else {
