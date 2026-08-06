@@ -21,6 +21,7 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { BorderBeamPanel } from "@/components/ui/border-beam-panel";
 import {
   createThread,
   getThread,
@@ -208,16 +209,18 @@ function ChatWindow({
           <ConversationContent className="mx-auto w-full max-w-2xl px-4 py-8">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-24 text-center">
-                <video
-                  src={introVideo.url}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  poster={logo}
-                  aria-label="DocGround intro preview"
-                  className="mb-2 aspect-square w-full max-w-64 rounded-xl border border-border object-cover shadow-sm"
-                />
+                <BorderBeamPanel radius={14} thickness={2} className="mb-2 w-full max-w-64">
+                  <video
+                    src={introVideo.url}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    poster={logo}
+                    aria-label="DocGround intro preview"
+                    className="aspect-square w-full rounded-[14px] object-cover"
+                  />
+                </BorderBeamPanel>
                 <h1 className="text-lg font-semibold">Ask me anything about your documents</h1>
                 <p className="max-w-sm text-sm text-muted-foreground">
                   I only answer from the files you've added. If it isn't in them, I'll say so.
@@ -278,19 +281,21 @@ function ChatWindow({
 
         <div className="border-t border-border bg-background/80 px-4 py-4">
           <div className="mx-auto w-full max-w-2xl">
-            <PromptInput onSubmit={handleSubmit}>
-              <PromptInputTextarea
-                ref={textareaRef}
-                autoFocus
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder="Ask about your documents…"
-                disabled={isBusy}
-              />
-              <PromptInputFooter className="justify-end">
-                <PromptInputSubmit status={status} disabled={isBusy || input.trim().length === 0} />
-              </PromptInputFooter>
-            </PromptInput>
+            <BorderBeamPanel radius={14} thickness={2} seed={3}>
+              <PromptInput onSubmit={handleSubmit} className="rounded-[14px] border-transparent">
+                <PromptInputTextarea
+                  ref={textareaRef}
+                  autoFocus
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="Ask about your documents…"
+                  disabled={isBusy}
+                />
+                <PromptInputFooter className="justify-end">
+                  <PromptInputSubmit status={status} disabled={isBusy || input.trim().length === 0} />
+                </PromptInputFooter>
+              </PromptInput>
+            </BorderBeamPanel>
           </div>
         </div>
       </div>
