@@ -80,13 +80,16 @@ export function AuroraBackground() {
         fragmentShader: FRAGMENT_SHADER,
       });
 
+      const timeUniform = material.uniforms['iTime'] as { value: number };
+      const resUniform = material.uniforms['iResolution'] as { value: THREE.Vector2 };
+
       const geometry = new THREE.PlaneGeometry(2, 2);
       const mesh = new THREE.Mesh(geometry, material);
       scene.add(mesh);
 
       let frameId = 0;
       const animate = () => {
-        material.uniforms.iTime.value += 0.016;
+        timeUniform.value += 0.016;
         renderer.render(scene, camera);
         frameId = requestAnimationFrame(animate);
       };
@@ -94,7 +97,7 @@ export function AuroraBackground() {
 
       const handleResize = () => {
         renderer.setSize(window.innerWidth, window.innerHeight);
-        material.uniforms.iResolution.value.set(window.innerWidth, window.innerHeight);
+        resUniform.value.set(window.innerWidth, window.innerHeight);
       };
       window.addEventListener("resize", handleResize);
 
