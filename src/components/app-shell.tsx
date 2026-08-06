@@ -3,6 +3,7 @@ import { FileText, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import logo from "@/assets/logo.png";
+import { AuroraBackground } from "@/components/aurora-background";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Thread } from "@/lib/threads";
@@ -23,8 +24,9 @@ export function AppShell({
   onDeleteThread,
 }: AppShellProps) {
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+    <div className="relative flex h-screen w-full overflow-hidden text-foreground">
+      <AuroraBackground />
+      <aside className="hidden w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar/70 backdrop-blur-xl md:flex">
         <div className="flex items-center gap-2 px-4 py-4">
           <img src={logo} alt="" width={28} height={28} className="h-7 w-7" />
           <div className="leading-tight">
