@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import logo from "@/assets/logo.png";
+import introVideo from "@/assets/intro.mp4.asset.json";
 import { AppShell } from "@/components/app-shell";
 import {
   Conversation,
@@ -207,7 +208,16 @@ function ChatWindow({
           <ConversationContent className="mx-auto w-full max-w-2xl px-4 py-8">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-24 text-center">
-                <img src={logo} alt="" width={48} height={48} className="h-12 w-12" loading="lazy" />
+                <video
+                  src={introVideo.url}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  poster={logo}
+                  aria-label="DocGround intro preview"
+                  className="mb-2 aspect-square w-full max-w-64 rounded-xl border border-border object-cover shadow-sm"
+                />
                 <h1 className="text-lg font-semibold">Ask me anything about your documents</h1>
                 <p className="max-w-sm text-sm text-muted-foreground">
                   I only answer from the files you've added. If it isn't in them, I'll say so.
