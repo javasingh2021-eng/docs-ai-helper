@@ -81,7 +81,7 @@ export function AuroraBackground() {
       });
 
       const timeUniform = material.uniforms['iTime'] as { value: number };
-      const resUniform = material.uniforms['iResolution'] as { value: THREE.Vector2 };
+      const resUniform = material.uniforms['iResolution'] as { value: { set: (x: number, y: number) => void } };
 
       const geometry = new THREE.PlaneGeometry(2, 2);
       const mesh = new THREE.Mesh(geometry, material);
