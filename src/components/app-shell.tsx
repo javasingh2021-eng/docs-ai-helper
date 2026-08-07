@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import logo from "@/assets/logo.png";
 import { AuroraBackground } from "@/components/aurora-background";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import type { Thread } from "@/lib/threads";
 
@@ -26,13 +27,25 @@ export function AppShell({
   return (
     <div className="relative flex h-screen w-full overflow-hidden text-foreground">
       <AuroraBackground />
+
+      <header className="absolute left-0 right-0 top-0 z-20 flex items-center justify-between border-b border-sidebar-border bg-sidebar/70 px-3 py-2 backdrop-blur-xl md:hidden">
+        <div className="flex items-center gap-2">
+          <img src={logo} alt="" width={24} height={24} className="h-6 w-6" />
+          <span className="text-sm font-semibold">DocGround</span>
+        </div>
+        <ThemeToggle />
+      </header>
+
       <aside className="hidden w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar/70 backdrop-blur-xl md:flex">
-        <div className="flex items-center gap-2 px-4 py-4">
-          <img src={logo} alt="" width={28} height={28} className="h-7 w-7" />
-          <div className="leading-tight">
-            <p className="text-sm font-semibold">DocGround</p>
-            <p className="text-xs text-muted-foreground">Answers from your docs</p>
+        <div className="flex items-center justify-between gap-2 px-4 py-4">
+          <div className="flex items-center gap-2">
+            <img src={logo} alt="" width={28} height={28} className="h-7 w-7" />
+            <div className="leading-tight">
+              <p className="text-sm font-semibold">DocGround</p>
+              <p className="text-xs text-muted-foreground">Answers from your docs</p>
+            </div>
           </div>
+          <ThemeToggle />
         </div>
 
         {onNewThread ? (
@@ -105,7 +118,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      <main className="flex min-w-0 flex-1 flex-col pt-12 md:pt-0">{children}</main>
     </div>
   );
 }
