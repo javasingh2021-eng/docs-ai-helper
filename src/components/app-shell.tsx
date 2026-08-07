@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import logo from "@/assets/logo.png";
 import { AuroraBackground } from "@/components/aurora-background";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import type { Thread } from "@/lib/threads";
 
