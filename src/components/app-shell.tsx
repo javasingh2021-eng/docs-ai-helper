@@ -28,12 +28,15 @@ export function AppShell({
     <div className="relative flex h-screen w-full overflow-hidden text-foreground">
       <AuroraBackground />
       <aside className="hidden w-72 shrink-0 flex-col border-r border-sidebar-border bg-sidebar/70 backdrop-blur-xl md:flex">
-        <div className="flex items-center gap-2 px-4 py-4">
-          <img src={logo} alt="" width={28} height={28} className="h-7 w-7" />
-          <div className="leading-tight">
-            <p className="text-sm font-semibold">DocGround</p>
-            <p className="text-xs text-muted-foreground">Answers from your docs</p>
+        <div className="flex items-center justify-between gap-2 px-4 py-4">
+          <div className="flex items-center gap-2">
+            <img src={logo} alt="" width={28} height={28} className="h-7 w-7" />
+            <div className="leading-tight">
+              <p className="text-sm font-semibold">DocGround</p>
+              <p className="text-xs text-muted-foreground">Answers from your docs</p>
+            </div>
           </div>
+          <ThemeToggle />
         </div>
 
         {onNewThread ? (
