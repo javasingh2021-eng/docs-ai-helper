@@ -43,7 +43,9 @@ export function ThemeToggle({ size = "sm" }: { size?: "sm" | "icon" }) {
 
   const cycle = () => {
     const order: Theme[] = ["light", "dark", "system"];
-    const next = order[(order.indexOf(theme) + 1) % order.length];
+    const currentIndex = order.indexOf(theme);
+    const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % order.length;
+    const next = order[nextIndex];
     setTheme(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
