@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { supabase } from "@/integrations/supabase/client";
 import {
   DEFAULT_SETTINGS,
   createThread,
@@ -38,10 +39,19 @@ function SettingsPage() {
   const navigate = useNavigate();
   const [threads, setThreads] = useState<Thread[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [allTags, setAllTags] = useState<string[]>([]);
 
   useEffect(() => {
     setThreads(loadThreads());
     setSettings(loadSettings());
+    void supabase
+      .from("documents")
+      .select("tags")
+      .then(({ data }) => {
+        const tags = new Set<string>();
+        for (const row of data ?? []) for (const tag of row.tags ?? []) tags.add(tag);
+        setAllTags([...tags].sort());
+      });
   }, []);
 
   return (
@@ -129,6 +139,56 @@ function SettingsPage() {
               className="w-full accent-primary"
             />
           </div>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-4">
+            <input
+              type="checkbox"
+              checked={settings.showWork}
+              onChange={(event) => setSettings((prev) => ({ ...prev, showWork: event.target.checked }))}
+              className="mt-1 accent-primary"
+            />
+            <span>
+              <span className="block text-sm font-medium">Show your work by default</span>
+              <span className="block text-xs text-muted-foreground">
+                Reveal the retrieved passages under every answer so you can verify them.
+              </span>
+            </span>
+          </label>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Search only these categories</legend>
+            <p className="text-xs text-muted-foreground">
+              Tags are generated automatically when a document is indexed. Leave empty to search everything.
+            </p>
+            {allTags.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No tags yet — add a document first.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {allTags.map((tag) => {
+                  const active = settings.tags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          tags: active ? prev.tags.filter((t) => t !== tag) : [...prev.tags, tag],
+                        }))
+                      }
+                      className={
+                        active
+                          ? "rounded-full border border-primary bg-primary/10 px-2.5 py-1 text-xs"
+                          : "rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:border-ring"
+                      }
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </fieldset>
 
           <Button type="submit">Save settings</Button>
         </form>
