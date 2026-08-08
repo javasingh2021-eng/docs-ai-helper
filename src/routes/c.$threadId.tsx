@@ -158,6 +158,8 @@ function ChatWindow({
   textareaRef,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
+  const [showWork, setShowWork] = useState<Record<string, boolean>>({});
+  const [feedback, setFeedback] = useState<Record<string, 1 | -1>>({});
 
   const { messages, sendMessage, status } = useChat({
     id: threadId,
@@ -172,6 +174,8 @@ function ChatWindow({
             topK: settings.topK,
             mode: settings.mode,
             webhookUrl: settings.webhookUrl,
+            tags: settings.tags,
+            threadId,
           },
         };
       },
@@ -208,6 +212,16 @@ function ChatWindow({
     [input, isBusy, sendMessage],
   );
 
+  const rate = useCallback(
+    (messageId: string, rating: 1 | -1, question: string, answer: string) => {
+      setFeedback((prev) => ({ ...prev, [messageId]: rating }));
+      void submitFeedback({ data: { threadId, messageId, rating, question, answer } }).catch(() =>
+        toast.error("Could not save your feedback."),
+      );
+    },
+    [threadId],
+  );
+
   return (
     <AppShell
       threads={threads}
@@ -239,9 +253,11 @@ function ChatWindow({
               </div>
             ) : null}
 
-            {messages.map((message) => {
+            {messages.map((message, messageIndex) => {
               const meta = sourcesOf(message);
               const body = textOf(message);
+              const priorQuestion = textOf(messages[messageIndex - 1] ?? message);
+              const isOpen = showWork[message.id] ?? loadSettings().showWork;
               return (
                 <div key={message.id} className="mb-6">
                   <Message from={message.role}>
@@ -265,16 +281,63 @@ function ChatWindow({
                           <SearchX className="h-3.5 w-3.5" />
                         )}
                         {meta.grounded ? "Answered from your documents" : "No matching passage found"}
+                        {meta.confidence ? (
+                          <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                            {CONFIDENCE_LABEL[meta.confidence]}
+                          </span>
+                        ) : null}
                       </p>
-                      {meta.sources.map((source) => (
-                        <p
-                          key={`${source.source}-${source.chunkIndex}`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          Source: {source.source} · part {source.chunkIndex + 1} of {source.totalChunks} ·{" "}
-                          {Math.round(source.similarity * 100)}% match
+                      {meta.rewrittenQuery ? (
+                        <p className="text-xs text-muted-foreground">
+                          Searched for: “{meta.rewrittenQuery}”
                         </p>
+                      ) : null}
+                      {meta.sources.map((source) => (
+                        <div key={`${source.source}-${source.chunkIndex}`} className="text-xs text-muted-foreground">
+                          <p>
+                            Source: {source.source} · part {source.chunkIndex + 1} of {source.totalChunks} ·{" "}
+                            {Math.round(source.similarity * 100)}% match
+                          </p>
+                          {isOpen && source.content ? (
+                            <p className="mt-1 whitespace-pre-wrap rounded-md border border-border bg-card/60 p-2 text-[11px] leading-relaxed">
+                              {source.content}
+                            </p>
+                          ) : null}
+                        </div>
                       ))}
+
+                      <div className="flex items-center gap-1 pt-1">
+                        {meta.sources.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowWork((prev) => ({ ...prev, [message.id]: !isOpen }))
+                            }
+                            className="flex items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                            />
+                            {isOpen ? "Hide retrieved passages" : "Show your work"}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          aria-label="Helpful answer"
+                          onClick={() => rate(message.id, 1, priorQuestion, body)}
+                          className={`rounded p-1 hover:text-foreground ${feedback[message.id] === 1 ? "text-grounded" : "text-muted-foreground"}`}
+                        >
+                          <ThumbsUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Unhelpful answer"
+                          onClick={() => rate(message.id, -1, priorQuestion, body)}
+                          className={`rounded p-1 hover:text-foreground ${feedback[message.id] === -1 ? "text-destructive" : "text-muted-foreground"}`}
+                        >
+                          <ThumbsDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -302,7 +365,11 @@ function ChatWindow({
                   placeholder="Ask about your documents…"
                   disabled={isBusy}
                 />
-                <PromptInputFooter className="justify-end">
+                <PromptInputFooter className="justify-between">
+                  <VoiceInput
+                    disabled={isBusy}
+                    onTranscript={(text) => setInput((prev) => (prev ? `${prev} ${text}` : text))}
+                  />
                   <PromptInputSubmit status={status} disabled={isBusy || input.trim().length === 0} />
                 </PromptInputFooter>
               </PromptInput>
