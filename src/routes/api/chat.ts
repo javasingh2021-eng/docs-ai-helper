@@ -13,6 +13,7 @@ import {
   requireLovableApiKey,
 } from "@/lib/ai-gateway.server";
 import { DEFAULT_NAMESPACE } from "@/lib/rag/chunk";
+import { confidenceOf } from "@/lib/rag/confidence";
 
 const MODEL = "google/gemini-3.6-flash";
 
@@ -23,6 +24,8 @@ type ChatBody = {
   topK?: number;
   mode?: "builtin" | "n8n";
   webhookUrl?: string;
+  tags?: string[];
+  threadId?: string;
 };
 
 type Source = {
@@ -30,6 +33,7 @@ type Source = {
   chunkIndex: number;
   totalChunks: number;
   similarity: number;
+  content: string;
 };
 
 function lastUserText(messages: UIMessage[]): string {
@@ -42,6 +46,19 @@ function lastUserText(messages: UIMessage[]): string {
       .trim();
   }
   return "";
+}
+
+function historyOf(messages: UIMessage[]): string[] {
+  return messages
+    .slice(-7, -1)
+    .map(
+      (message) =>
+        `${message.role}: ${message.parts
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join(" ")
+          .trim()}`,
+    )
+    .filter((line) => line.length > 8);
 }
 
 export const Route = createFileRoute("/api/chat")({
@@ -96,13 +113,19 @@ export const Route = createFileRoute("/api/chat")({
         // Route 1: built-in retrieval over the ingested documents.
         const apiKey = requireLovableApiKey();
         const topK = Math.min(Math.max(body.topK ?? 5, 1), 10);
+        const filterTags = Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : undefined;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { rewriteQuery, rerank } = await import("@/lib/rag/ai-tasks.server");
 
-        const [questionVector] = await embedTexts([question]);
-        const { data: matches, error } = await supabaseAdmin.rpc("match_document_chunks", {
+        // Query rewriting: resolve follow-ups and vague phrasing before searching.
+        const searchQuery = await rewriteQuery(question, historyOf(messages));
+
+        const [questionVector] = await embedTexts([searchQuery]);
+        const { data: matches, error } = await supabaseAdmin.rpc("match_document_chunks_filtered", {
           query_embedding: JSON.stringify(questionVector),
-          match_count: topK,
+          match_count: Math.min(topK * 3, 30),
           filter_namespace: DEFAULT_NAMESPACE,
+          ...(filterTags ? { filter_tags: filterTags } : {}),
         });
 
         if (error) {
@@ -110,13 +133,41 @@ export const Route = createFileRoute("/api/chat")({
           return new Response("Retrieval failed", { status: 500 });
         }
 
-        const relevant = (matches ?? []).filter((match) => match.similarity > 0.15);
+        const candidates = (matches ?? []).filter((match) => match.similarity > 0.15);
+
+        // Second-pass reranking: cosine order alone is often mediocre.
+        const order = await rerank(
+          searchQuery,
+          candidates.map((match) => ({ content: match.content, similarity: match.similarity })),
+          topK,
+        );
+        const relevant = order.map((index) => candidates[index]!).filter(Boolean);
+
         const sources: Source[] = relevant.map((match) => ({
           source: match.source,
           chunkIndex: match.chunk_index,
           totalChunks: match.total_chunks,
           similarity: Number(match.similarity.toFixed(3)),
+          content: match.content,
         }));
+
+        const topSimilarity = relevant.length > 0 ? Math.max(...relevant.map((m) => m.similarity)) : 0;
+        const confidence = relevant.length > 0 ? confidenceOf(topSimilarity) : null;
+
+        void supabaseAdmin
+          .from("query_log")
+          .insert({
+            question,
+            rewritten_query: searchQuery === question ? null : searchQuery,
+            answered: sources.length > 0,
+            top_similarity: topSimilarity,
+            confidence,
+            source_count: sources.length,
+            mode: "builtin",
+          })
+          .then(({ error: logError }) => {
+            if (logError) console.error("[query_log] insert failed", logError);
+          });
 
         const context = relevant
           .map(
@@ -132,7 +183,12 @@ export const Route = createFileRoute("/api/chat")({
             writer.write({
               type: "data-sources",
               id: "sources",
-              data: { sources, grounded: sources.length > 0 },
+              data: {
+                sources,
+                grounded: sources.length > 0,
+                confidence,
+                rewrittenQuery: searchQuery === question ? null : searchQuery,
+              },
             });
 
             if (sources.length === 0) {
@@ -149,6 +205,7 @@ export const Route = createFileRoute("/api/chat")({
                 "Never use outside knowledge and never guess.",
                 `If the context does not contain the answer, reply exactly: "${NO_MATCH_REPLY}"`,
                 "Be direct and concise. Use markdown. Do not mention chunks, embeddings, or retrieval.",
+                "Cite inline in prose, e.g. \"According to handbook.pdf, ...\", using the source filenames shown in the context.",
                 "",
                 "CONTEXT:",
                 context,

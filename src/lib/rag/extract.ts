@@ -13,7 +13,10 @@ export function detectType(fileName: string): SupportedType | null {
   return null;
 }
 
-async function extractPdf(file: File): Promise<string> {
+const MIN_TEXT_PER_PAGE = 40;
+const MAX_OCR_PAGES = 20;
+
+async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   const workerSrc = (await import("pdfjs-dist/build/pdf.worker.mjs?url")).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
@@ -33,7 +36,29 @@ async function extractPdf(file: File): Promise<string> {
     if (text) pages.push(text);
   }
 
-  return pages.join("\n\n");
+  const embedded = pages.join("\n\n");
+  if (embedded.length >= doc.numPages * MIN_TEXT_PER_PAGE) return embedded;
+
+  // Scanned / image-only PDF: render pages and read them with vision OCR.
+  onOcr?.();
+  const images: string[] = [];
+  const pageCount = Math.min(doc.numPages, MAX_OCR_PAGES);
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+    const page = await doc.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: 1.6 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const context = canvas.getContext("2d");
+    if (!context) continue;
+    await page.render({ canvas, canvasContext: context, viewport }).promise;
+    images.push(canvas.toDataURL("image/jpeg", 0.8));
+  }
+
+  if (images.length === 0) return embedded;
+  const { ocrPages } = await import("@/lib/rag.functions");
+  const { text } = await ocrPages({ data: { images } });
+  return text.trim() || embedded;
 }
 
 async function extractDocx(file: File): Promise<string> {
@@ -65,11 +90,14 @@ function csvToFacts(raw: string, delimiter: string): string {
     .join("\n");
 }
 
-export async function extractText(file: File): Promise<{ type: SupportedType; text: string }> {
+export async function extractText(
+  file: File,
+  onOcr?: () => void,
+): Promise<{ type: SupportedType; text: string }> {
   const type = detectType(file.name);
   if (!type) throw new Error(`Unsupported file type: ${file.name}`);
 
-  if (type === "pdf") return { type, text: await extractPdf(file) };
+  if (type === "pdf") return { type, text: await extractPdf(file, onOcr) };
   if (type === "docx") return { type, text: await extractDocx(file) };
 
   const raw = await file.text();
