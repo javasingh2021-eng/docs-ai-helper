@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { BookOpenCheck, SearchX } from "lucide-react";
+import { BookOpenCheck, ChevronDown, SearchX, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -22,6 +22,9 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { BorderBeamPanel } from "@/components/ui/border-beam-panel";
+import { VoiceInput } from "@/components/voice-input";
+import { submitFeedback } from "@/lib/rag.functions";
+import { CONFIDENCE_LABEL, type Confidence } from "@/lib/rag/confidence";
 import {
   createThread,
   getThread,
@@ -56,12 +59,20 @@ type SourceRef = {
   chunkIndex: number;
   totalChunks: number;
   similarity: number;
+  content?: string;
 };
 
-function sourcesOf(message: UIMessage): { grounded: boolean; sources: SourceRef[] } | null {
+type SourceMeta = {
+  grounded: boolean;
+  sources: SourceRef[];
+  confidence?: Confidence | null;
+  rewrittenQuery?: string | null;
+};
+
+function sourcesOf(message: UIMessage): SourceMeta | null {
   for (const part of message.parts) {
     if (part.type === "data-sources") {
-      return (part as { data: { grounded: boolean; sources: SourceRef[] } }).data;
+      return (part as { data: SourceMeta }).data;
     }
   }
   return null;
