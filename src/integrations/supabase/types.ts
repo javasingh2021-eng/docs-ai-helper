@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      answer_feedback: {
+        Row: {
+          answer: string | null
+          created_at: string
+          id: string
+          message_id: string
+          question: string | null
+          rating: number
+          thread_id: string | null
+        }
+        Insert: {
+          answer?: string | null
+          created_at?: string
+          id?: string
+          message_id: string
+          question?: string | null
+          rating: number
+          thread_id?: string | null
+        }
+        Update: {
+          answer?: string | null
+          created_at?: string
+          id?: string
+          message_id?: string
+          question?: string | null
+          rating?: number
+          thread_id?: string | null
+        }
+        Relationships: []
+      }
       document_chunks: {
         Row: {
           chunk_index: number
@@ -61,8 +91,10 @@ export type Database = {
       documents: {
         Row: {
           byte_size: number
+          category: string | null
           char_count: number
           chunk_count: number
+          content_hash: string | null
           embedding_model: string
           error_message: string | null
           file_type: string
@@ -71,11 +103,15 @@ export type Database = {
           namespace: string
           source: string
           status: string
+          summary: string | null
+          tags: string[]
         }
         Insert: {
           byte_size?: number
+          category?: string | null
           char_count?: number
           chunk_count?: number
+          content_hash?: string | null
           embedding_model?: string
           error_message?: string | null
           file_type: string
@@ -84,11 +120,15 @@ export type Database = {
           namespace?: string
           source: string
           status?: string
+          summary?: string | null
+          tags?: string[]
         }
         Update: {
           byte_size?: number
+          category?: string | null
           char_count?: number
           chunk_count?: number
+          content_hash?: string | null
           embedding_model?: string
           error_message?: string | null
           file_type?: string
@@ -97,6 +137,44 @@ export type Database = {
           namespace?: string
           source?: string
           status?: string
+          summary?: string | null
+          tags?: string[]
+        }
+        Relationships: []
+      }
+      query_log: {
+        Row: {
+          answered: boolean
+          confidence: string | null
+          created_at: string
+          id: string
+          mode: string
+          question: string
+          rewritten_query: string | null
+          source_count: number
+          top_similarity: number | null
+        }
+        Insert: {
+          answered?: boolean
+          confidence?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          question: string
+          rewritten_query?: string | null
+          source_count?: number
+          top_similarity?: number | null
+        }
+        Update: {
+          answered?: boolean
+          confidence?: string | null
+          created_at?: string
+          id?: string
+          mode?: string
+          question?: string
+          rewritten_query?: string | null
+          source_count?: number
+          top_similarity?: number | null
         }
         Relationships: []
       }
@@ -108,6 +186,23 @@ export type Database = {
       match_document_chunks: {
         Args: {
           filter_namespace?: string
+          match_count?: number
+          query_embedding: string
+        }
+        Returns: {
+          chunk_index: number
+          content: string
+          document_id: string
+          id: string
+          similarity: number
+          source: string
+          total_chunks: number
+        }[]
+      }
+      match_document_chunks_filtered: {
+        Args: {
+          filter_namespace?: string
+          filter_tags?: string[]
           match_count?: number
           query_embedding: string
         }
