@@ -113,7 +113,7 @@ export const Route = createFileRoute("/api/chat")({
         // Route 1: built-in retrieval over the ingested documents.
         const apiKey = requireLovableApiKey();
         const topK = Math.min(Math.max(body.topK ?? 5, 1), 10);
-        const filterTags = Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : null;
+        const filterTags = Array.isArray(body.tags) && body.tags.length > 0 ? body.tags : undefined;
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { rewriteQuery, rerank } = await import("@/lib/rag/ai-tasks.server");
 
