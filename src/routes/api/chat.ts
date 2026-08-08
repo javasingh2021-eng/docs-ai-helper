@@ -125,7 +125,7 @@ export const Route = createFileRoute("/api/chat")({
           query_embedding: JSON.stringify(questionVector),
           match_count: Math.min(topK * 3, 30),
           filter_namespace: DEFAULT_NAMESPACE,
-          filter_tags: filterTags,
+          ...(filterTags ? { filter_tags: filterTags } : {}),
         });
 
         if (error) {
