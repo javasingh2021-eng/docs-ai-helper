@@ -14,9 +14,17 @@ export type Settings = {
   mode: "builtin" | "n8n";
   webhookUrl: string;
   topK: number;
+  showWork: boolean;
+  tags: string[];
 };
 
-export const DEFAULT_SETTINGS: Settings = { mode: "builtin", webhookUrl: "", topK: 5 };
+export const DEFAULT_SETTINGS: Settings = {
+  mode: "builtin",
+  webhookUrl: "",
+  topK: 5,
+  showWork: false,
+  tags: [],
+};
 
 function isBrowser() {
   return typeof window !== "undefined";
