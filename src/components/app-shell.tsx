@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { FileText, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react";
+import { BarChart3, FileText, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import logo from "@/assets/logo.png";
@@ -106,6 +106,14 @@ export function AppShell({
           >
             <FileText className="h-4 w-4 opacity-70" />
             Documents
+          </Link>
+          <Link
+            to="/analytics"
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar-accent/60"
+            activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}
+          >
+            <BarChart3 className="h-4 w-4 opacity-70" />
+            Analytics
           </Link>
           <Link
             to="/settings"

@@ -37,6 +37,9 @@ type DocRow = {
   status: string;
   error_message: string | null;
   ingested_at: string;
+  summary: string | null;
+  tags: string[] | null;
+  category: string | null;
 };
 
 function formatBytes(bytes: number) {
@@ -51,12 +54,15 @@ function DocumentsPage() {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [stage, setStage] = useState<string>("Indexing");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
     const { data, error } = await supabase
       .from("documents")
-      .select("id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at")
+      .select(
+        "id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at, summary, tags, category",
+      )
       .order("ingested_at", { ascending: false });
     if (error) {
       toast.error("Could not load your documents.");
@@ -80,12 +86,18 @@ function DocumentsPage() {
           continue;
         }
         setBusy(file.name);
+        setStage("Reading");
         try {
-          const { type, text } = await extractText(file);
+          const { type, text } = await extractText(file, () => setStage("Running OCR on"));
+          setStage("Indexing");
           const result = await ingestDocument({
             data: { source: file.name, fileType: type, byteSize: file.size, text },
           });
-          toast.success(`${file.name} indexed into ${result.chunks} passages.`);
+          if (result.duplicateOf) {
+            toast.info(`${file.name} is already indexed as ${result.duplicateOf} — skipped.`);
+          } else {
+            toast.success(`${file.name} indexed into ${result.chunks} passages.`);
+          }
         } catch (error) {
           toast.error(error instanceof Error ? error.message : `Could not index ${file.name}.`);
         } finally {
@@ -135,7 +147,7 @@ function DocumentsPage() {
           {busy ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Indexing {busy}…</p>
+              <p className="text-sm text-muted-foreground">{stage} {busy}…</p>
             </>
           ) : (
             <>
@@ -168,6 +180,21 @@ function DocumentsPage() {
                       {doc.file_type.toUpperCase()} · {formatBytes(doc.byte_size)} · {doc.chunk_count} passages
                       {doc.status !== "ready" ? ` · ${doc.status}` : ""}
                     </p>
+                    {doc.summary ? (
+                      <p className="mt-1 text-xs text-muted-foreground">{doc.summary}</p>
+                    ) : null}
+                    {doc.tags && doc.tags.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {doc.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                   <Button
                     variant="ghost"
