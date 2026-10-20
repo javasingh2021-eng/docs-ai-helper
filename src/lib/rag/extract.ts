@@ -2,7 +2,7 @@
  * Browser-side text extraction. Runs before upload so the server only ever
  * receives plain text. Scanned/image-only PDFs are out of scope (no OCR).
  */
-export type SupportedType = "pdf" | "docx" | "text" | "csv";
+export type SupportedType = "pdf" | "docx" | "text" | "csv" | "image";
 
 export function detectType(fileName: string): SupportedType | null {
   const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
@@ -10,6 +10,7 @@ export function detectType(fileName: string): SupportedType | null {
   if (ext === "docx") return "docx";
   if (["txt", "md", "markdown", "json", "log"].includes(ext)) return "text";
   if (["csv", "tsv"].includes(ext)) return "csv";
+  if (["jpg", "jpeg", "png", "webp"].includes(ext)) return "image";
   return null;
 }
 
@@ -61,6 +62,22 @@ async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
   return text.trim() || embedded;
 }
 
+/** Photos / screenshots: downscale in the browser, then read with vision OCR. */
+async function extractImage(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const { ocrPages } = await import("@/lib/rag.functions");
+  const { text } = await ocrPages({ data: { images: [canvas.toDataURL("image/jpeg", 0.85)] } });
+  if (text.trim().length < 10) {
+    throw new Error("We couldn't read text from this image. Try a clearer photo.");
+  }
+  return text;
+}
+
 async function extractDocx(file: File): Promise<string> {
   const mammoth = await import("mammoth/mammoth.browser.js");
   const buffer = await file.arrayBuffer();
@@ -99,6 +116,10 @@ export async function extractText(
 
   if (type === "pdf") return { type, text: await extractPdf(file, onOcr) };
   if (type === "docx") return { type, text: await extractDocx(file) };
+  if (type === "image") {
+    onOcr?.();
+    return { type, text: await extractImage(file) };
+  }
 
   const raw = await file.text();
   if (type === "csv") {
