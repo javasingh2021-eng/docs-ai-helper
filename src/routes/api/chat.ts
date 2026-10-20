@@ -17,7 +17,71 @@ import { confidenceOf } from "@/lib/rag/confidence";
 
 const MODEL = "google/gemini-3.6-flash";
 
-export const NO_MATCH_REPLY = "I don't have information about that in the current documents.";
+export const NO_MATCH_REPLY =
+  "I couldn't find this in your document. Try rephrasing the question, or check that the right file is uploaded.";
+
+type Study = {
+  exact: string | null;
+  source: string | null;
+  location: string | null;
+  simple: string;
+  detailed: string;
+  deep: string;
+};
+
+const norm = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Exact span + Simple/Detailed/Deep explanations. The span is kept only if it is verbatim in the source. */
+async function buildStudy(question: string, passages: Source[]): Promise<Study | null> {
+  const { chatJson } = await import("@/lib/ai-gateway.server");
+  const result = await chatJson<{
+    found: boolean;
+    exact: string;
+    passage: number;
+    simple: string;
+    detailed: string;
+    deep: string;
+  }>(
+    [
+      "You are a study assistant. Use ONLY the numbered passages.",
+      "1) exact: copy the shortest span (one phrase or sentence, max 40 words) WORD FOR WORD from one passage that answers the question. Do not paraphrase. Do not include [mm:ss] markers.",
+      "2) passage: the number of that passage.",
+      "3) simple: 1-2 plain sentences a beginner understands. detailed: one paragraph. deep: a thorough explanation with reasoning and connections, in markdown.",
+      "If the passages don't answer the question, set found=false and leave the other strings empty.",
+      'Reply as JSON: {"found":true,"exact":"","passage":1,"simple":"","detailed":"","deep":""}',
+    ].join("\n"),
+    JSON.stringify({
+      question,
+      passages: passages.map((p, i) => ({ number: i + 1, source: p.source, text: p.content })),
+    }),
+  );
+  if (!result || !result.found) return null;
+  const passage = passages[(result.passage ?? 1) - 1] ?? passages[0]!;
+  let exact: string | null = result.exact?.trim() || null;
+  let location: string | null = null;
+  if (exact) {
+    const owner = passages.find((p) => norm(p.content).includes(norm(exact!))) ?? null;
+    if (!owner) {
+      exact = null;
+    } else {
+      const at = owner.content.toLowerCase().indexOf(exact.toLowerCase().slice(0, 20));
+      const before = owner.content.slice(0, at >= 0 ? at + 1 : owner.content.length);
+      const stamps = [...before.matchAll(/\[((?:\d+:)?\d+:\d\d)\]/g)];
+      location = stamps.length
+        ? stamps[stamps.length - 1]![1]!
+        : `part ${owner.chunkIndex + 1} of ${owner.totalChunks}`;
+      return { exact, source: owner.source, location, simple: result.simple, detailed: result.detailed, deep: result.deep };
+    }
+  }
+  return {
+    exact,
+    source: passage.source,
+    location,
+    simple: result.simple ?? "",
+    detailed: result.detailed ?? "",
+    deep: result.deep ?? "",
+  };
+}
 
 type ChatBody = {
   messages?: UIMessage[];
@@ -198,6 +262,10 @@ export const Route = createFileRoute("/api/chat")({
               return;
             }
 
+            const studyPromise = buildStudy(searchQuery, sources).then((study) => {
+              writer.write({ type: "data-study", id: "study", data: study });
+            });
+
             const result = streamText({
               model: gateway(MODEL),
               system: [
@@ -214,6 +282,7 @@ export const Route = createFileRoute("/api/chat")({
             });
 
             writer.merge(result.toUIMessageStream({ sendStart: false, sendFinish: false }));
+            await Promise.all([studyPromise, result.consumeStream()]);
           },
           onError: (error) => {
             console.error("[chat] stream error", error);
