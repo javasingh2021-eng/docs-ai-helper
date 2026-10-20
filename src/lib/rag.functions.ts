@@ -17,7 +17,60 @@ async function sha256(text: string): Promise<string> {
 
 export const ingestDocument = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => IngestInput.parse(input))
+  .handler(async ({ data }) => ingestText(data));
+
+/** Ingests a YouTube video's captions as a timestamped document. */
+export const ingestYouTube = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({ url: z.string().min(5).max(500) }).parse(input))
   .handler(async ({ data }) => {
+    const { fetchTranscript, parseVideoId } = await import("./rag/youtube.server");
+    const videoId = parseVideoId(data.url);
+    if (!videoId) throw new Error("That doesn't look like a YouTube link.");
+    const { title, text } = await fetchTranscript(videoId);
+    return ingestText({
+      source: `${title} (youtu.be/${videoId})`,
+      fileType: "youtube",
+      byteSize: text.length,
+      text,
+    });
+  });
+
+/** Builds a multiple-choice quiz and flashcards from a document's passages. */
+export const generateQuiz = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({ documentId: z.string().uuid() }).parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { chatJson } = await import("./ai-gateway.server");
+    const { data: chunks } = await supabaseAdmin
+      .from("document_chunks")
+      .select("content, chunk_index")
+      .eq("document_id", data.documentId)
+      .order("chunk_index")
+      .limit(14);
+    const text = (chunks ?? []).map((c) => c.content).join("\n\n").slice(0, 14000);
+    if (!text) throw new Error("This document has no readable text.");
+    type Quiz = {
+      questions: Array<{ question: string; options: string[]; answer: number; explanation: string }>;
+      flashcards: Array<{ front: string; back: string }>;
+    };
+    const quiz = await chatJson<Quiz>(
+      [
+        "You are a study assistant. Using ONLY the provided text, write a quiz.",
+        "Return 5 multiple-choice questions, each with exactly 4 options and the index (0-3) of the correct one, plus a one-sentence explanation.",
+        "Also return 6 flashcards (front: term or question, back: short answer).",
+        'Reply as JSON: {"questions":[{"question":"","options":["","","",""],"answer":0,"explanation":""}],"flashcards":[{"front":"","back":""}]}',
+      ].join("\n"),
+      text,
+    );
+    if (!quiz || !Array.isArray(quiz.questions)) throw new Error("Could not create a quiz — try again.");
+    return {
+      questions: quiz.questions.filter((q) => q.options?.length === 4).slice(0, 5),
+      flashcards: (quiz.flashcards ?? []).slice(0, 8),
+    };
+  });
+
+async function ingestText(data: z.infer<typeof IngestInput>) {
+  {
     const { chunkText } = await import("./rag/chunk");
     const { embedTexts } = await import("./ai-gateway.server");
     const { describeDocument } = await import("./rag/ai-tasks.server");
@@ -106,7 +159,8 @@ export const ingestDocument = createServerFn({ method: "POST" })
       characters: data.text.length,
       duplicateOf: null as string | null,
     };
-  });
+  }
+}
 
 export const deleteDocument = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
