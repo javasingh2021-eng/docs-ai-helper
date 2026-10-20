@@ -22,6 +22,7 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { BorderBeamPanel } from "@/components/ui/border-beam-panel";
+import { StudyCard, type Study } from "@/components/study-card";
 import { VoiceInput } from "@/components/voice-input";
 import { submitFeedback } from "@/lib/rag.functions";
 import { CONFIDENCE_LABEL, type Confidence } from "@/lib/rag/confidence";
@@ -74,6 +75,13 @@ function sourcesOf(message: UIMessage): SourceMeta | null {
     if (part.type === "data-sources") {
       return (part as { data: SourceMeta }).data;
     }
+  }
+  return null;
+}
+
+function studyOf(message: UIMessage): Study | null {
+  for (const part of message.parts) {
+    if (part.type === "data-study") return (part as { data: Study | null }).data;
   }
   return null;
 }
@@ -185,6 +193,15 @@ function ChatWindow({
 
   const isBusy = status === "submitted" || status === "streaming";
 
+  // A keyword chip on the Documents page can pre-fill the first question.
+  useEffect(() => {
+    const pending = sessionStorage.getItem("docground:pending-question");
+    if (pending) {
+      sessionStorage.removeItem("docground:pending-question");
+      setInput(pending);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isBusy) textareaRef.current?.focus();
   }, [isBusy, threadId, textareaRef]);
@@ -256,6 +273,7 @@ function ChatWindow({
             {messages.map((message, messageIndex) => {
               const meta = sourcesOf(message);
               const body = textOf(message);
+              const study = message.role === "assistant" ? studyOf(message) : null;
               const priorQuestion = textOf(messages[messageIndex - 1] ?? message);
               const isOpen = showWork[message.id] ?? loadSettings().showWork;
               return (
@@ -265,6 +283,14 @@ function ChatWindow({
                       <MessageResponse>{body}</MessageResponse>
                     </MessageContent>
                   </Message>
+
+                  {study ? (
+                    <StudyCard
+                      study={study}
+                      confidence={meta?.confidence}
+                      similarity={meta?.sources[0]?.similarity}
+                    />
+                  ) : null}
 
                   {message.role === "assistant" && meta ? (
                     <div className="mt-2 space-y-1 pl-1">
