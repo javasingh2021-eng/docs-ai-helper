@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { BarChart3, FileText, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react";
+import { BarChart3,
+  GraduationCap, FileText, MessageSquare, Plus, Settings2, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import logo from "@/assets/logo.png";
@@ -108,6 +109,14 @@ export function AppShell({
             Documents
           </Link>
           <Link
+            to="/quiz"
+            className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar-accent/60"
+            activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}
+          >
+            <GraduationCap className="h-4 w-4 opacity-70" />
+            Quiz
+          </Link>
+          <Link
             to="/analytics"
             className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar-accent/60"
             activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}
@@ -126,7 +135,12 @@ export function AppShell({
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col pt-12 md:pt-0">{children}</main>
+      <main className="flex min-w-0 flex-1 flex-col pt-12 md:pt-0">
+        {children}
+        <footer className="border-t border-border/60 px-4 py-1.5 text-center text-[11px] text-muted-foreground">
+          Built to support UN SDG 4: Quality Education.
+        </footer>
+      </main>
     </div>
   );
 }

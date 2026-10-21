@@ -1,12 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { FileText, Loader2, Trash2, Upload } from "lucide-react";
+import { Download, FileText, Loader2, Trash2, Upload, Youtube } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { deleteDocument, ingestDocument } from "@/lib/rag.functions";
+import { deleteDocument, ingestDocument, ingestYouTube } from "@/lib/rag.functions";
+import { exportDocx, exportPdf } from "@/lib/export-report";
 import { detectType, extractText } from "@/lib/rag/extract";
 import { createThread, loadThreads, type Thread } from "@/lib/threads";
 
@@ -82,7 +83,7 @@ function DocumentsPage() {
       if (!files || files.length === 0) return;
       for (const file of Array.from(files)) {
         if (!detectType(file.name)) {
-          toast.error(`${file.name}: unsupported file type.`);
+          toast.error("This file type isn't supported. Try PDF, DOCX, JPG, PNG, TXT or CSV.");
           continue;
         }
         setBusy(file.name);
@@ -109,6 +110,34 @@ function DocumentsPage() {
     [refresh],
   );
 
+  const [ytUrl, setYtUrl] = useState("");
+  const addVideo = useCallback(async () => {
+    const url = ytUrl.trim();
+    if (!/youtu\.?be/.test(url)) {
+      toast.error("Please paste a valid YouTube link.");
+      return;
+    }
+    setBusy("YouTube video");
+    setStage("Fetching transcript for");
+    try {
+      const result = await ingestYouTube({ data: { url } });
+      if (result.duplicateOf) toast.info(`Already indexed as ${result.duplicateOf}.`);
+      else toast.success(`Video transcript indexed into ${result.chunks} passages.`);
+      setYtUrl("");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not add this video.");
+    } finally {
+      setBusy(null);
+      await refresh();
+    }
+  }, [ytUrl, refresh]);
+
+  const askAbout = (keyword: string) => {
+    sessionStorage.setItem("docground:pending-question", `What does the document say about ${keyword}?`);
+    const thread = createThread();
+    void navigate({ to: "/c/$threadId", params: { threadId: thread.id } });
+  };
+
   return (
     <AppShell
       threads={threads}
@@ -119,9 +148,9 @@ function DocumentsPage() {
     >
       <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-6 py-10">
         <header className="mb-8">
-          <h1 className="text-2xl font-semibold tracking-tight">Documents</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Upload it. Ask it. Understand it.</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            PDF, DOCX, TXT, MD and CSV. Everything you add here becomes searchable in chat.
+            PDF, DOCX, JPG, PNG, TXT, CSV or a YouTube link. Everything you add here becomes searchable in chat.
           </p>
         </header>
 
@@ -137,7 +166,7 @@ function DocumentsPage() {
             ref={fileRef}
             type="file"
             multiple
-            accept=".pdf,.docx,.txt,.md,.csv"
+            accept=".pdf,.docx,.txt,.md,.csv,.jpg,.jpeg,.png,.webp"
             className="sr-only"
             onChange={(event) => {
               void handleFiles(event.target.files);
@@ -157,6 +186,27 @@ function DocumentsPage() {
             </>
           )}
         </label>
+
+        <p className="my-3 text-center text-xs text-muted-foreground">or</p>
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void addVideo();
+          }}
+        >
+          <div className="relative flex-1">
+            <Youtube className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              aria-label="YouTube link"
+              value={ytUrl}
+              onChange={(event) => setYtUrl(event.target.value)}
+              placeholder="Paste a YouTube link"
+              className="h-10 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <Button type="submit" disabled={!!busy || ytUrl.trim().length === 0}>Go</Button>
+        </form>
 
         <section className="mt-10">
           <h2 className="mb-3 text-sm font-medium text-muted-foreground">
@@ -186,16 +236,25 @@ function DocumentsPage() {
                     {doc.tags && doc.tags.length > 0 ? (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {doc.tags.map((tag) => (
-                          <span
+                          <button
+                            type="button"
                             key={tag}
-                            className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                            onClick={() => askAbout(tag)}
+                            title={`Ask about ${tag}`}
+                            className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-ring hover:text-foreground"
                           >
                             {tag}
-                          </span>
+                          </button>
                         ))}
                       </div>
                     ) : null}
                   </div>
+                  <Button variant="ghost" size="sm" aria-label={`Download PDF report for ${doc.source}`} onClick={() => void exportPdf(doc)}>
+                    <Download className="h-3.5 w-3.5" /> PDF
+                  </Button>
+                  <Button variant="ghost" size="sm" aria-label={`Download Word report for ${doc.source}`} onClick={() => void exportDocx(doc)}>
+                    <Download className="h-3.5 w-3.5" /> DOCX
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon-sm"

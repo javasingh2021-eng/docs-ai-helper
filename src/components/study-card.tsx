@@ -35,8 +35,8 @@ export function StudyCard({
   similarity,
 }: {
   study: Study;
-  confidence?: Confidence | null;
-  similarity?: number;
+  confidence?: Confidence | null | undefined;
+  similarity?: number | undefined;
 }) {
   const [level, setLevel] = useState<Level>("simple");
   const link = videoLink(study.source, study.location);
