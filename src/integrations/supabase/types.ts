@@ -53,6 +53,9 @@ export type Database = {
           id: string
           ingested_at: string
           namespace: string
+          page_number: number | null
+          paragraph_number: number | null
+          section_title: string | null
           source: string
           total_chunks: number
         }
@@ -64,6 +67,9 @@ export type Database = {
           id?: string
           ingested_at?: string
           namespace?: string
+          page_number?: number | null
+          paragraph_number?: number | null
+          section_title?: string | null
           source: string
           total_chunks: number
         }
@@ -75,6 +81,9 @@ export type Database = {
           id?: string
           ingested_at?: string
           namespace?: string
+          page_number?: number | null
+          paragraph_number?: number | null
+          section_title?: string | null
           source?: string
           total_chunks?: number
         }
@@ -100,7 +109,11 @@ export type Database = {
           file_type: string
           id: string
           ingested_at: string
+          key_takeaways: Json | null
+          key_terms: Json | null
           namespace: string
+          rich_summary: string | null
+          section_summaries: Json | null
           source: string
           status: string
           summary: string | null
@@ -117,7 +130,11 @@ export type Database = {
           file_type: string
           id?: string
           ingested_at?: string
+          key_takeaways?: Json | null
+          key_terms?: Json | null
           namespace?: string
+          rich_summary?: string | null
+          section_summaries?: Json | null
           source: string
           status?: string
           summary?: string | null
@@ -134,7 +151,11 @@ export type Database = {
           file_type?: string
           id?: string
           ingested_at?: string
+          key_takeaways?: Json | null
+          key_terms?: Json | null
           namespace?: string
+          rich_summary?: string | null
+          section_summaries?: Json | null
           source?: string
           status?: string
           summary?: string | null
@@ -194,6 +215,9 @@ export type Database = {
           content: string
           document_id: string
           id: string
+          page_number: number
+          paragraph_number: number
+          section_title: string
           similarity: number
           source: string
           total_chunks: number
@@ -211,6 +235,9 @@ export type Database = {
           content: string
           document_id: string
           id: string
+          page_number: number
+          paragraph_number: number
+          section_title: string
           similarity: number
           source: string
           total_chunks: number
