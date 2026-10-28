@@ -21,7 +21,6 @@ import {
   PromptInputTextarea,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
-import { BorderBeamPanel } from "@/components/ui/border-beam-panel";
 import { StudyCard, type Study } from "@/components/study-card";
 import { VoiceInput } from "@/components/voice-input";
 import { submitFeedback } from "@/lib/rag.functions";
