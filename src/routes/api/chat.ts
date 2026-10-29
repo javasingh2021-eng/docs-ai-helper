@@ -107,6 +107,9 @@ type Source = {
   source: string;
   chunkIndex: number;
   totalChunks: number;
+  pageNumber: number | null;
+  paragraphNumber: number | null;
+  sectionTitle: string | null;
   similarity: number;
   content: string;
 };
@@ -222,6 +225,9 @@ export const Route = createFileRoute("/api/chat")({
           source: match.source,
           chunkIndex: match.chunk_index,
           totalChunks: match.total_chunks,
+          pageNumber: match.page_number ?? null,
+          paragraphNumber: match.paragraph_number ?? null,
+          sectionTitle: match.section_title ?? null,
           similarity: Number(match.similarity.toFixed(3)),
           content: match.content,
         }));
@@ -244,11 +250,14 @@ export const Route = createFileRoute("/api/chat")({
             if (logError) console.error("[query_log] insert failed", logError);
           });
 
+        const { locationLabel } = await import("@/lib/rag/chunk");
         const context = relevant
-          .map(
-            (match, index) =>
-              `[${index + 1}] source: ${match.source} (chunk ${match.chunk_index + 1}/${match.total_chunks})\n${match.content}`,
-          )
+          .map((match, index) => {
+            const at = locationLabel(match.page_number, match.paragraph_number);
+            const where = at ? ` — ${at}` : ` (chunk ${match.chunk_index + 1}/${match.total_chunks})`;
+            const section = match.section_title ? `, section "${match.section_title}"` : "";
+            return `[${index + 1}] source: ${match.source}${where}${section}\n${match.content}`;
+          })
           .join("\n\n---\n\n");
 
         const gateway = createLovableAiGatewayProvider(apiKey);
@@ -283,8 +292,10 @@ export const Route = createFileRoute("/api/chat")({
                 "You answer questions strictly from the CONTEXT provided by the user's own documents.",
                 "Never use outside knowledge and never guess.",
                 `If the context does not contain the answer, reply exactly: "${NO_MATCH_REPLY}"`,
-                "Be direct and concise. Use markdown. Do not mention chunks, embeddings, or retrieval.",
-                "Cite inline in prose, e.g. \"According to handbook.pdf, ...\", using the source filenames shown in the context.",
+                "Every factual claim must be supported by the retrieved evidence. Use markdown.",
+                "Cite inline with the page and paragraph of the passages you used, e.g. \"According to handbook.pdf (Page 4, Paragraph 2), ...\".",
+                "List every page/paragraph location that supports the answer; use several citations when the answer spans passages.",
+                "Never invent or alter page numbers, paragraph numbers or quotations. Do not mention chunks, embeddings, or retrieval.",
                 "",
                 "CONTEXT:",
                 context,
