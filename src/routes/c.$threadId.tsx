@@ -25,6 +25,7 @@ import { StudyCard, type Study } from "@/components/study-card";
 import { VoiceInput } from "@/components/voice-input";
 import { submitFeedback } from "@/lib/rag.functions";
 import { CONFIDENCE_LABEL, type Confidence } from "@/lib/rag/confidence";
+import { locationLabel } from "@/lib/rag/chunk";
 import {
   createThread,
   getThread,
@@ -58,6 +59,8 @@ type SourceRef = {
   source: string;
   chunkIndex: number;
   totalChunks: number;
+  pageNumber: number | null;
+  paragraphNumber: number | null;
   similarity: number;
   content?: string;
 };
@@ -315,11 +318,18 @@ function ChatWindow({
                           Searched for: “{meta.rewrittenQuery}”
                         </p>
                       ) : null}
+                      {meta.sources.length > 0 ? (
+                        <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Sources
+                        </p>
+                      ) : null}
                       {meta.sources.map((source) => (
                         <div key={`${source.source}-${source.chunkIndex}`} className="text-xs text-muted-foreground">
                           <p>
-                            Source: {source.source} · part {source.chunkIndex + 1} of {source.totalChunks} ·{" "}
-                            {Math.round(source.similarity * 100)}% match
+                            {source.source} ·{" "}
+                            {locationLabel(source.pageNumber, source.paragraphNumber) ??
+                              `part ${source.chunkIndex + 1} of ${source.totalChunks}`}{" "}
+                            · {Math.round(source.similarity * 100)}% match
                           </p>
                           {isOpen && source.content ? (
                             <p className="mt-1 whitespace-pre-wrap rounded-md border border-border bg-card/60 p-2 text-[11px] leading-relaxed">
