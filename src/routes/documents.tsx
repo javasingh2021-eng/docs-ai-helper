@@ -1,5 +1,16 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Download, FileText, Loader2, Trash2, Upload, Youtube } from "lucide-react";
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  FileText,
+  ListTree,
+  Loader2,
+  Quote,
+  Trash2,
+  Upload,
+  Youtube,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -29,6 +40,9 @@ export const Route = createFileRoute("/documents")({
   component: DocumentsPage,
 });
 
+type SectionSummary = { title: string; summary: string };
+type KeyTerm = { term: string; definition: string };
+
 type DocRow = {
   id: string;
   source: string;
@@ -39,9 +53,147 @@ type DocRow = {
   error_message: string | null;
   ingested_at: string;
   summary: string | null;
+  rich_summary: string | null;
+  section_summaries: SectionSummary[] | null;
+  key_takeaways: string[] | null;
+  key_terms: KeyTerm[] | null;
   tags: string[] | null;
   category: string | null;
 };
+
+function asSections(value: unknown): SectionSummary[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is { title: string; summary: string } => {
+      const record = item as Record<string, unknown>;
+      return typeof record?.title === "string" && typeof record?.summary === "string";
+    })
+    .map((item) => ({ title: item.title, summary: item.summary }));
+}
+
+function asStrings(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+function asTerms(value: unknown): KeyTerm[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is { term: string; definition: string } => {
+      const record = item as Record<string, unknown>;
+      return typeof record?.term === "string" && typeof record?.definition === "string";
+    })
+    .map((item) => ({ term: item.term, definition: item.definition }));
+}
+
+/** Expandable rich-summary panel: overall, section-wise, takeaways and key terms. */
+function SummaryPanel({
+  doc,
+  open,
+  onToggle,
+}: {
+  doc: DocRow;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const overall = doc.rich_summary ?? doc.summary;
+  const sections = asSections(doc.section_summaries);
+  const takeaways = asStrings(doc.key_takeaways);
+  const terms = asTerms(doc.key_terms);
+  if (!overall && sections.length === 0) return null;
+
+  const plainText = [
+    `Summary of ${doc.source}`,
+    overall ? `Overview\n${overall}` : "",
+    sections.map((s) => `\n## ${s.title}\n${s.summary}`).join("\n"),
+    takeaways.length ? `\nKey takeaways\n${takeaways.map((t, i) => `${i + 1}. ${t}`).join("\n")}` : "",
+    terms.length ? `\nKey terms\n${terms.map((t) => `- ${t.term}: ${t.definition}`).join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(plainText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy the summary.");
+    }
+  };
+
+  return (
+    <div className="mt-2 w-full rounded-lg border border-border bg-background/60">
+      <div className="flex items-center justify-between px-3 py-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex flex-1 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+        >
+          <ListTree className="h-3.5 w-3.5" />
+          Document summary
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label="Copy summary"
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          {copied ? "Copied" : <Copy className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+      {open ? (
+        <div className="space-y-3 border-t border-border px-3 py-3 text-xs leading-relaxed">
+          {overall ? (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Overview</p>
+              <p className="text-foreground">{overall}</p>
+            </div>
+          ) : null}
+          {sections.length > 0 ? (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">By section</p>
+              <ul className="space-y-2">
+                {sections.map((section) => (
+                  <li key={section.title}>
+                    <p className="font-medium text-foreground">{section.title}</p>
+                    <p className="text-muted-foreground">{section.summary}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {takeaways.length > 0 ? (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Key takeaways</p>
+              <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
+                {takeaways.map((takeaway, index) => (
+                  <li key={index}>{takeaway}</li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+          {terms.length > 0 ? (
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Key terms</p>
+              <ul className="space-y-0.5">
+                {terms.map((item) => (
+                  <li key={item.term}>
+                    <span className="font-medium text-foreground">{item.term}</span>{" "}
+                    <span className="text-muted-foreground">— {item.definition}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
