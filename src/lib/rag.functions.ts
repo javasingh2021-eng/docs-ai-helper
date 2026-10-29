@@ -99,7 +99,19 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
       };
     }
 
-    const meta = await describeDocument(data.source, data.text);
+    let meta = await comprehensiveSummary(data.source, data.text);
+    if (!meta) {
+      // Graceful fallback: still tag the document so filtered search keeps working.
+      const fallback = await describeDocument(data.source, data.text);
+      meta = {
+        overall: fallback.summary,
+        sections: [],
+        takeaways: [],
+        terms: [],
+        tags: fallback.tags,
+        category: fallback.category,
+      };
+    }
 
     const { data: doc, error: docError } = await supabaseAdmin
       .from("documents")
@@ -113,9 +125,13 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
         embedding_model: EMBEDDING_MODEL,
         status: "ready",
         content_hash: contentHash,
-        summary: meta.summary,
-        tags: meta.tags,
-        category: meta.category,
+        summary: meta?.overall ?? null,
+        tags: meta?.tags ?? [],
+        category: meta?.category ?? "other",
+        rich_summary: meta?.overall ?? null,
+        section_summaries: meta?.sections ?? [],
+        key_takeaways: meta?.takeaways ?? [],
+        key_terms: meta?.terms ?? [],
       })
       .select("id")
       .single();
@@ -134,6 +150,9 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
         total_chunks: chunk.totalChunks,
         namespace: DEFAULT_NAMESPACE,
         content: chunk.content,
+        page_number: chunk.pageNumber,
+        paragraph_number: chunk.paragraphNumber,
+        section_title: chunk.sectionTitle,
         embedding: JSON.stringify(vectors[index]),
       }));
 
@@ -181,8 +200,8 @@ export const ocrPages = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { ocrImages } = await import("./rag/ai-tasks.server");
-    const text = await ocrImages(data.images);
-    return { text };
+    const pages = await ocrImages(data.images);
+    return { pages };
   });
 
 export const submitFeedback = createServerFn({ method: "POST" })

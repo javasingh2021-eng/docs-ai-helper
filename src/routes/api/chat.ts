@@ -18,7 +18,7 @@ import { confidenceOf } from "@/lib/rag/confidence";
 const MODEL = "google/gemini-3.6-flash";
 
 export const NO_MATCH_REPLY =
-  "I couldn't find this in your document. Try rephrasing the question, or check that the right file is uploaded.";
+  "The uploaded document does not provide sufficient information to answer this question.";
 
 type Study = {
   exact: string | null;
@@ -33,7 +33,10 @@ const norm = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Exact span + Simple/Detailed/Deep explanations. The span is kept only if it is verbatim in the source. */
 async function buildStudy(question: string, passages: Source[]): Promise<Study | null> {
-  const { chatJson } = await import("@/lib/ai-gateway.server");
+  const { chatJson, locationLabel } = await Promise.all([
+    import("@/lib/ai-gateway.server"),
+    import("@/lib/rag/chunk"),
+  ]);
   const result = await chatJson<{
     found: boolean;
     exact: string;
@@ -52,24 +55,32 @@ async function buildStudy(question: string, passages: Source[]): Promise<Study |
     ].join("\n"),
     JSON.stringify({
       question,
-      passages: passages.map((p, i) => ({ number: i + 1, source: p.source, text: p.content })),
+      passages: passages.map((p, i) => ({
+        number: i + 1,
+        source: p.source,
+        location: locationLabel(p.pageNumber, p.paragraphNumber),
+        text: p.content,
+      })),
     }),
   );
   if (!result || !result.found) return null;
   const passage = passages[(result.passage ?? 1) - 1] ?? passages[0]!;
   let exact: string | null = result.exact?.trim() || null;
-  let location: string | null = null;
+  let location: string | null = locationLabel(passage.pageNumber, passage.paragraphNumber);
   if (exact) {
     const owner = passages.find((p) => norm(p.content).includes(norm(exact!))) ?? null;
     if (!owner) {
+      // The quote can't be verified in the source — drop it rather than mis-cite.
       exact = null;
     } else {
+      location = locationLabel(owner.pageNumber, owner.paragraphNumber) ?? location;
+      if (!owner.source.match(/youtu\.be/)) {
+        return { exact, source: owner.source, location, simple: result.simple, detailed: result.detailed, deep: result.deep };
+      }
       const at = owner.content.toLowerCase().indexOf(exact.toLowerCase().slice(0, 20));
       const before = owner.content.slice(0, at >= 0 ? at + 1 : owner.content.length);
       const stamps = [...before.matchAll(/\[((?:\d+:)?\d+:\d\d)\]/g)];
-      location = stamps.length
-        ? stamps[stamps.length - 1]![1]!
-        : `part ${owner.chunkIndex + 1} of ${owner.totalChunks}`;
+      if (stamps.length) location = stamps[stamps.length - 1]![1]!;
       return { exact, source: owner.source, location, simple: result.simple, detailed: result.detailed, deep: result.deep };
     }
   }
@@ -96,6 +107,9 @@ type Source = {
   source: string;
   chunkIndex: number;
   totalChunks: number;
+  pageNumber: number | null;
+  paragraphNumber: number | null;
+  sectionTitle: string | null;
   similarity: number;
   content: string;
 };
@@ -211,6 +225,9 @@ export const Route = createFileRoute("/api/chat")({
           source: match.source,
           chunkIndex: match.chunk_index,
           totalChunks: match.total_chunks,
+          pageNumber: match.page_number ?? null,
+          paragraphNumber: match.paragraph_number ?? null,
+          sectionTitle: match.section_title ?? null,
           similarity: Number(match.similarity.toFixed(3)),
           content: match.content,
         }));
@@ -233,11 +250,14 @@ export const Route = createFileRoute("/api/chat")({
             if (logError) console.error("[query_log] insert failed", logError);
           });
 
+        const { locationLabel } = await import("@/lib/rag/chunk");
         const context = relevant
-          .map(
-            (match, index) =>
-              `[${index + 1}] source: ${match.source} (chunk ${match.chunk_index + 1}/${match.total_chunks})\n${match.content}`,
-          )
+          .map((match, index) => {
+            const at = locationLabel(match.page_number, match.paragraph_number);
+            const where = at ? ` — ${at}` : ` (chunk ${match.chunk_index + 1}/${match.total_chunks})`;
+            const section = match.section_title ? `, section "${match.section_title}"` : "";
+            return `[${index + 1}] source: ${match.source}${where}${section}\n${match.content}`;
+          })
           .join("\n\n---\n\n");
 
         const gateway = createLovableAiGatewayProvider(apiKey);
@@ -272,8 +292,10 @@ export const Route = createFileRoute("/api/chat")({
                 "You answer questions strictly from the CONTEXT provided by the user's own documents.",
                 "Never use outside knowledge and never guess.",
                 `If the context does not contain the answer, reply exactly: "${NO_MATCH_REPLY}"`,
-                "Be direct and concise. Use markdown. Do not mention chunks, embeddings, or retrieval.",
-                "Cite inline in prose, e.g. \"According to handbook.pdf, ...\", using the source filenames shown in the context.",
+                "Every factual claim must be supported by the retrieved evidence. Use markdown.",
+                "Cite inline with the page and paragraph of the passages you used, e.g. \"According to handbook.pdf (Page 4, Paragraph 2), ...\".",
+                "List every page/paragraph location that supports the answer; use several citations when the answer spans passages.",
+                "Never invent or alter page numbers, paragraph numbers or quotations. Do not mention chunks, embeddings, or retrieval.",
                 "",
                 "CONTEXT:",
                 context,

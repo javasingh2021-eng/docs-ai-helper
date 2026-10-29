@@ -1,6 +1,8 @@
 /**
  * Browser-side text extraction. Runs before upload so the server only ever
- * receives plain text. Scanned/image-only PDFs are out of scope (no OCR).
+ * receives plain text. PDFs are extracted page by page with <<<PAGE n>>>
+ * markers so chunks keep their page number; scanned/image-only PDFs fall back
+ * to vision OCR.
  */
 export type SupportedType = "pdf" | "docx" | "text" | "csv" | "image";
 
@@ -17,6 +19,13 @@ export function detectType(fileName: string): SupportedType | null {
 const MIN_TEXT_PER_PAGE = 40;
 const MAX_OCR_PAGES = 20;
 
+const PAGE_MARKER = (pageNumber: number) => `\n\n<<<PAGE ${pageNumber}>>>\n\n`;
+
+/** Joins extracted pages with their markers; empty pages are skipped. */
+function joinPages(pages: Array<{ page: number; text: string }>): string {
+  return pages.map(({ page, text }) => `${PAGE_MARKER(page)}${text}`).join("");
+}
+
 async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
   const workerSrc = (await import("pdfjs-dist/build/pdf.worker.mjs?url")).default;
@@ -24,20 +33,31 @@ async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
 
   const buffer = await file.arrayBuffer();
   const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
-  const pages: string[] = [];
+  const pages: Array<{ page: number; text: string }> = [];
 
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
     const page = await doc.getPage(pageNumber);
     const content = await page.getTextContent();
-    const text = content.items
-      .map((item) => ("str" in item ? item.str : ""))
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (text) pages.push(text);
+    // Keep line structure so section headings survive extraction.
+    let line = "";
+    const lines: string[] = [];
+    for (const item of content.items) {
+      if (!("str" in item)) continue;
+      line += item.str;
+      if (item.hasEOL) {
+        lines.push(line);
+        line = "";
+      }
+    }
+    if (line) lines.push(line);
+    const text = lines
+      .map((value) => value.replace(/[ \t]+/g, " ").trim())
+      .filter(Boolean)
+      .join("\n");
+    if (text) pages.push({ page: pageNumber, text });
   }
 
-  const embedded = pages.join("\n\n");
+  const embedded = joinPages(pages);
   if (embedded.length >= doc.numPages * MIN_TEXT_PER_PAGE) return embedded;
 
   // Scanned / image-only PDF: render pages and read them with vision OCR.
