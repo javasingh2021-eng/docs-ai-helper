@@ -99,7 +99,19 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
       };
     }
 
-    const meta = await comprehensiveSummary(data.source, data.text);
+    let meta = await comprehensiveSummary(data.source, data.text);
+    if (!meta) {
+      // Graceful fallback: still tag the document so filtered search keeps working.
+      const fallback = await describeDocument(data.source, data.text);
+      meta = {
+        overall: fallback.summary,
+        sections: [],
+        takeaways: [],
+        terms: [],
+        tags: fallback.tags,
+        category: fallback.category,
+      };
+    }
 
     const { data: doc, error: docError } = await supabaseAdmin
       .from("documents")
@@ -138,6 +150,9 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
         total_chunks: chunk.totalChunks,
         namespace: DEFAULT_NAMESPACE,
         content: chunk.content,
+        page_number: chunk.pageNumber,
+        paragraph_number: chunk.paragraphNumber,
+        section_title: chunk.sectionTitle,
         embedding: JSON.stringify(vectors[index]),
       }));
 
