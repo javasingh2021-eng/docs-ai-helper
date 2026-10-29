@@ -75,7 +75,7 @@ export async function describeDocument(source: string, text: string): Promise<Do
 }
 
 /** Reads text out of page images for scanned/image-only PDFs. */
-export async function ocrImages(images: string[]): Promise<string> {
+export async function ocrImages(images: string[]): Promise<string[]> {
   const pages: string[] = [];
   for (const image of images) {
     const text = await chatText(
@@ -85,7 +85,126 @@ export async function ocrImages(images: string[]): Promise<string> {
         { type: "image_url" as const, image_url: { url: image } },
       ],
     );
-    if (text.trim()) pages.push(text.trim());
+    pages.push(text.trim());
   }
-  return pages.join("\n\n");
+  return pages;
+}
+
+export type SectionSummary = { title: string; summary: string };
+export type KeyTerm = { term: string; definition: string };
+
+export type RichSummary = {
+  overall: string;
+  sections: SectionSummary[];
+  takeaways: string[];
+  terms: KeyTerm[];
+  tags: string[];
+  category: string;
+};
+
+const SUMMARY_SCHEMA_HINT =
+  'Reply as JSON: {"overall":"...","sections":[{"title":"","summary":""}],"takeaways":["..."],"terms":[{"term":"","definition":""}],"tags":["..."],"category":"..."}';
+
+const CATEGORIES = "hr, finance, legal, product, engineering, sales, support, research, personal, other";
+
+function normalizeSummary(
+  result: Partial<RichSummary> | null,
+  fallbackTags: string[],
+): RichSummary | null {
+  if (!result?.overall?.trim()) return null;
+  return {
+    overall: result.overall.trim(),
+    sections: (result.sections ?? [])
+      .filter((section) => section?.title?.trim() && section?.summary?.trim())
+      .map((section) => ({ title: section.title!.trim(), summary: section.summary!.trim() })),
+    takeaways: (result.takeaways ?? []).map((item) => String(item).trim()).filter(Boolean),
+    terms: (result.terms ?? [])
+      .filter((item) => item?.term?.trim() && item?.definition?.trim())
+      .map((item) => ({ term: item.term!.trim(), definition: item.definition!.trim() })),
+    tags: Array.isArray(result.tags)
+      ? result.tags.map((tag) => String(tag).toLowerCase().trim()).filter(Boolean).slice(0, 5)
+      : fallbackTags,
+    category: result.category?.toLowerCase().trim() || "other",
+  };
+}
+
+/** Splits long text on page markers so summarization can cite page ranges. */
+function summarizationSegments(text: string, max = 12000, limit = 8): string[] {
+  if (text.length <= max) return [text];
+  const parts = text.split(/\n\n(?=<<<PAGE \d+>>>\n\n)/).filter(Boolean);
+  const segments: string[] = [];
+  let current = "";
+  for (const part of parts) {
+    if (part.length > max) {
+      if (current) segments.push(current);
+      current = "";
+      for (let i = 0; i < part.length; i += max) segments.push(part.slice(i, i + max));
+      continue;
+    }
+    if (current.length + part.length > max) {
+      segments.push(current);
+      current = "";
+    }
+    current += current ? "\n\n" : "" + part;
+    if (!current) current = part;
+  }
+  if (current) segments.push(current);
+  return segments.slice(0, limit);
+}
+
+/**
+ * Comprehensive, structured summary: purpose, main ideas, methods, results and
+ * takeaways, with section-wise summaries for long documents. Long documents are
+ * summarized per segment, then combined — no invented facts.
+ */
+export async function comprehensiveSummary(source: string, text: string): Promise<RichSummary | null> {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length < 200) return null;
+  const segments = summarizationSegments(text);
+
+  const system = [
+    "You summarise documents for a knowledge base. Use ONLY the provided text.",
+    "Cover the document's purpose, main ideas, important concepts, definitions, arguments, methods, results, statistics, examples and conclusions, whenever present.",
+    "Use headings, bullet points and numbered lists where appropriate. Never invent information that is absent from the source.",
+    "Category is one of: " + CATEGORIES + ".",
+    SUMMARY_SCHEMA_HINT,
+  ].join("\n");
+
+  if (segments.length === 1) {
+    const result = await chatJson<Partial<RichSummary>>(
+      system,
+      JSON.stringify({ filename: source, document: clean.slice(0, 60000) }),
+    );
+    return normalizeSummary(result, []);
+  }
+
+  // Long document: section-wise summaries per segment, then one combine pass.
+  const perSegment: SectionSummary[] = [];
+  for (const segment of segments) {
+    const result = await chatJson<{ sections: SectionSummary[] }>(
+      [
+        "You summarise part of a longer document. Use ONLY the provided text.",
+        "Return the main sections of this part with a 2-4 sentence summary each. Never invent information.",
+        'Reply as JSON: {"sections":[{"title":"","summary":""}]}',
+      ].join("\n"),
+      JSON.stringify({ document: segment }),
+    );
+    for (const section of result?.sections ?? []) {
+      if (section?.title?.trim() && section?.summary?.trim()) {
+        perSegment.push({ title: section.title.trim(), summary: section.summary.trim() });
+      }
+    }
+  }
+  if (perSegment.length === 0) return null;
+
+  const combined = await chatJson<Partial<RichSummary>>(
+    [
+      "You combine section summaries of one document into a complete summary. Use ONLY the provided material.",
+      "Write a comprehensive overall summary (headings/bullets allowed), 3-7 key takeaways, up to 8 important terms with short definitions, 2-5 lowercase topic tags and one category.",
+      "Category is one of: " + CATEGORIES + ". Never invent information.",
+      SUMMARY_SCHEMA_HINT,
+    ].join("\n"),
+    JSON.stringify({ filename: source, sections: perSegment }),
+  );
+  return normalizeSummary(combined, []);
 }
