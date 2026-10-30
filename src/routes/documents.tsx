@@ -6,7 +6,6 @@ import {
   FileText,
   ListTree,
   Loader2,
-  Quote,
   Trash2,
   Upload,
   Youtube,
