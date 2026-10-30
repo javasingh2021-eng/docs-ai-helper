@@ -33,7 +33,7 @@ const norm = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Exact span + Simple/Detailed/Deep explanations. The span is kept only if it is verbatim in the source. */
 async function buildStudy(question: string, passages: Source[]): Promise<Study | null> {
-  const { chatJson, locationLabel } = await Promise.all([
+  const [{ chatJson }, { locationLabel }] = await Promise.all([
     import("@/lib/ai-gateway.server"),
     import("@/lib/rag/chunk"),
   ]);

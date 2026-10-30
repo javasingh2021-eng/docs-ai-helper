@@ -6,7 +6,6 @@ import {
   FileText,
   ListTree,
   Loader2,
-  Quote,
   Trash2,
   Upload,
   Youtube,
@@ -66,9 +65,9 @@ function asSections(value: unknown): SectionSummary[] {
   return value
     .filter((item): item is { title: string; summary: string } => {
       const record = item as Record<string, unknown>;
-      return typeof record?.title === "string" && typeof record?.summary === "string";
+      return typeof record?.["title"] === "string" && typeof record?.["summary"] === "string";
     })
-    .map((item) => ({ title: item.title, summary: item.summary }));
+    .map((item) => ({ title: item["title"], summary: item["summary"] }));
 }
 
 function asStrings(value: unknown): string[] {
@@ -81,9 +80,9 @@ function asTerms(value: unknown): KeyTerm[] {
   return value
     .filter((item): item is { term: string; definition: string } => {
       const record = item as Record<string, unknown>;
-      return typeof record?.term === "string" && typeof record?.definition === "string";
+      return typeof record?.["term"] === "string" && typeof record?.["definition"] === "string";
     })
-    .map((item) => ({ term: item.term, definition: item.definition }));
+    .map((item) => ({ term: item["term"], definition: item["definition"] }));
 }
 
 /** Expandable rich-summary panel: overall, section-wise, takeaways and key terms. */
@@ -208,13 +207,14 @@ function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [stage, setStage] = useState<string>("Indexing");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
     const { data, error } = await supabase
       .from("documents")
       .select(
-        "id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at, summary, tags, category",
+        "id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at, summary, rich_summary, section_summaries, key_takeaways, key_terms, tags, category",
       )
       .order("ingested_at", { ascending: false });
     if (error) {
@@ -242,7 +242,7 @@ function DocumentsPage() {
         setStage("Reading");
         try {
           const { type, text } = await extractText(file, () => setStage("Running OCR on"));
-          setStage("Indexing");
+          setStage("Summarizing");
           const result = await ingestDocument({
             data: { source: file.name, fileType: type, byteSize: file.size, text },
           });
@@ -250,6 +250,7 @@ function DocumentsPage() {
             toast.info(`${file.name} is already indexed as ${result.duplicateOf} — skipped.`);
           } else {
             toast.success(`${file.name} indexed into ${result.chunks} passages.`);
+            setExpanded((prev) => ({ ...prev, [result.documentId]: true }));
           }
         } catch (error) {
           toast.error(error instanceof Error ? error.message : `Could not index ${file.name}.`);
@@ -274,7 +275,10 @@ function DocumentsPage() {
     try {
       const result = await ingestYouTube({ data: { url } });
       if (result.duplicateOf) toast.info(`Already indexed as ${result.duplicateOf}.`);
-      else toast.success(`Video transcript indexed into ${result.chunks} passages.`);
+      else {
+        toast.success(`Video transcript indexed into ${result.chunks} passages.`);
+        setExpanded((prev) => ({ ...prev, [result.documentId]: true }));
+      }
       setYtUrl("");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add this video.");
@@ -374,55 +378,62 @@ function DocumentsPage() {
           ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
               {docs.map((doc) => (
-                <li key={doc.id} className="flex items-center gap-3 px-4 py-3">
-                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{doc.source}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {doc.file_type.toUpperCase()} · {formatBytes(doc.byte_size)} · {doc.chunk_count} passages
-                      {doc.status !== "ready" ? ` · ${doc.status}` : ""}
-                    </p>
-                    {doc.summary ? (
-                      <p className="mt-1 text-xs text-muted-foreground">{doc.summary}</p>
-                    ) : null}
-                    {doc.tags && doc.tags.length > 0 ? (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {doc.tags.map((tag) => (
-                          <button
-                            type="button"
-                            key={tag}
-                            onClick={() => askAbout(tag)}
-                            title={`Ask about ${tag}`}
-                            className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-ring hover:text-foreground"
-                          >
-                            {tag}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
+                <li key={doc.id} className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{doc.source}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {doc.file_type.toUpperCase()} · {formatBytes(doc.byte_size)} · {doc.chunk_count} passages
+                        {doc.status !== "ready" ? ` · ${doc.status}` : ""}
+                      </p>
+                      {doc.summary && doc.summary !== doc.rich_summary ? (
+                        <p className="mt-1 text-xs text-muted-foreground">{doc.summary}</p>
+                      ) : null}
+                      {doc.tags && doc.tags.length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {doc.tags.map((tag) => (
+                            <button
+                              type="button"
+                              key={tag}
+                              onClick={() => askAbout(tag)}
+                              title={`Ask about ${tag}`}
+                              className="rounded-full border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-ring hover:text-foreground"
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                    <Button variant="ghost" size="sm" aria-label={`Download PDF report for ${doc.source}`} onClick={() => void exportPdf(doc)}>
+                      <Download className="h-3.5 w-3.5" /> PDF
+                    </Button>
+                    <Button variant="ghost" size="sm" aria-label={`Download Word report for ${doc.source}`} onClick={() => void exportDocx(doc)}>
+                      <Download className="h-3.5 w-3.5" /> DOCX
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove ${doc.source}`}
+                      onClick={async () => {
+                        try {
+                          await deleteDocument({ data: { id: doc.id } });
+                          toast.success(`${doc.source} removed.`);
+                          await refresh();
+                        } catch {
+                          toast.error("Could not remove this document.");
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <Button variant="ghost" size="sm" aria-label={`Download PDF report for ${doc.source}`} onClick={() => void exportPdf(doc)}>
-                    <Download className="h-3.5 w-3.5" /> PDF
-                  </Button>
-                  <Button variant="ghost" size="sm" aria-label={`Download Word report for ${doc.source}`} onClick={() => void exportDocx(doc)}>
-                    <Download className="h-3.5 w-3.5" /> DOCX
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove ${doc.source}`}
-                    onClick={async () => {
-                      try {
-                        await deleteDocument({ data: { id: doc.id } });
-                        toast.success(`${doc.source} removed.`);
-                        await refresh();
-                      } catch {
-                        toast.error("Could not remove this document.");
-                      }
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <SummaryPanel
+                    doc={doc}
+                    open={expanded[doc.id] ?? false}
+                    onToggle={() => setExpanded((prev) => ({ ...prev, [doc.id]: !prev[doc.id] }))}
+                  />
                 </li>
               ))}
             </ul>

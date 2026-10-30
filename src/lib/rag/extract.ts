@@ -78,8 +78,13 @@ async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
 
   if (images.length === 0) return embedded;
   const { ocrPages } = await import("@/lib/rag.functions");
-  const { text } = await ocrPages({ data: { images } });
-  return text.trim() || embedded;
+  const { pages: ocrPageTexts } = await ocrPages({ data: { images } });
+  const ocrText = joinPages(
+    ocrPageTexts
+      .map((text, index) => ({ page: index + 1, text: text.trim() }))
+      .filter(({ text }) => text.length > 0),
+  );
+  return ocrText || embedded;
 }
 
 /** Photos / screenshots: downscale in the browser, then read with vision OCR. */
@@ -91,8 +96,9 @@ async function extractImage(file: File): Promise<string> {
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   const { ocrPages } = await import("@/lib/rag.functions");
-  const { text } = await ocrPages({ data: { images: [canvas.toDataURL("image/jpeg", 0.85)] } });
-  if (text.trim().length < 10) {
+  const { pages: ocrPageTexts } = await ocrPages({ data: { images: [canvas.toDataURL("image/jpeg", 0.85)] } });
+  const text = ocrPageTexts[0]?.trim() ?? "";
+  if (text.length < 10) {
     throw new Error("We couldn't read text from this image. Try a clearer photo.");
   }
   return text;
