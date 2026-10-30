@@ -98,6 +98,11 @@ async function extractImage(file: File): Promise<string> {
   const { ocrPages } = await import("@/lib/rag.functions");
   const { pages: ocrPageTexts } = await ocrPages({ data: { images: [canvas.toDataURL("image/jpeg", 0.85)] } });
   const text = ocrPageTexts[0]?.trim() ?? "";
+  if (text.length < 10) {
+    throw new Error("We couldn't read text from this image. Try a clearer photo.");
+  }
+  return text;
+}
 
 async function extractDocx(file: File): Promise<string> {
   const mammoth = await import("mammoth/mammoth.browser.js");
