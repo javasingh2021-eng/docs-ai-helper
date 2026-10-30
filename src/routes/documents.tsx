@@ -208,13 +208,14 @@ function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [stage, setStage] = useState<string>("Indexing");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
     const { data, error } = await supabase
       .from("documents")
       .select(
-        "id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at, summary, tags, category",
+        "id, source, file_type, byte_size, chunk_count, status, error_message, ingested_at, summary, rich_summary, section_summaries, key_takeaways, key_terms, tags, category",
       )
       .order("ingested_at", { ascending: false });
     if (error) {
@@ -242,7 +243,7 @@ function DocumentsPage() {
         setStage("Reading");
         try {
           const { type, text } = await extractText(file, () => setStage("Running OCR on"));
-          setStage("Indexing");
+          setStage("Summarizing");
           const result = await ingestDocument({
             data: { source: file.name, fileType: type, byteSize: file.size, text },
           });
@@ -250,6 +251,7 @@ function DocumentsPage() {
             toast.info(`${file.name} is already indexed as ${result.duplicateOf} — skipped.`);
           } else {
             toast.success(`${file.name} indexed into ${result.chunks} passages.`);
+            setExpanded((prev) => ({ ...prev, [result.documentId]: true }));
           }
         } catch (error) {
           toast.error(error instanceof Error ? error.message : `Could not index ${file.name}.`);
@@ -274,7 +276,10 @@ function DocumentsPage() {
     try {
       const result = await ingestYouTube({ data: { url } });
       if (result.duplicateOf) toast.info(`Already indexed as ${result.duplicateOf}.`);
-      else toast.success(`Video transcript indexed into ${result.chunks} passages.`);
+      else {
+        toast.success(`Video transcript indexed into ${result.chunks} passages.`);
+        setExpanded((prev) => ({ ...prev, [result.documentId]: true }));
+      }
       setYtUrl("");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add this video.");
