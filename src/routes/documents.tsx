@@ -65,9 +65,9 @@ function asSections(value: unknown): SectionSummary[] {
   return value
     .filter((item): item is { title: string; summary: string } => {
       const record = item as Record<string, unknown>;
-      return typeof record?.title === "string" && typeof record?.summary === "string";
+      return typeof record?.["title"] === "string" && typeof record?.["summary"] === "string";
     })
-    .map((item) => ({ title: item.title, summary: item.summary }));
+    .map((item) => ({ title: item["title"], summary: item["summary"] }));
 }
 
 function asStrings(value: unknown): string[] {
@@ -80,9 +80,9 @@ function asTerms(value: unknown): KeyTerm[] {
   return value
     .filter((item): item is { term: string; definition: string } => {
       const record = item as Record<string, unknown>;
-      return typeof record?.term === "string" && typeof record?.definition === "string";
+      return typeof record?.["term"] === "string" && typeof record?.["definition"] === "string";
     })
-    .map((item) => ({ term: item.term, definition: item.definition }));
+    .map((item) => ({ term: item["term"], definition: item["definition"] }));
 }
 
 /** Expandable rich-summary panel: overall, section-wise, takeaways and key terms. */

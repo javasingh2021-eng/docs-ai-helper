@@ -73,7 +73,7 @@ async function ingestText(data: z.infer<typeof IngestInput>) {
   {
     const { chunkText } = await import("./rag/chunk");
     const { embedTexts } = await import("./ai-gateway.server");
-    const { describeDocument } = await import("./rag/ai-tasks.server");
+    const { describeDocument, comprehensiveSummary } = await import("./rag/ai-tasks.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     const chunks = chunkText(data.text);

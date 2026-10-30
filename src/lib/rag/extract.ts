@@ -78,8 +78,13 @@ async function extractPdf(file: File, onOcr?: () => void): Promise<string> {
 
   if (images.length === 0) return embedded;
   const { ocrPages } = await import("@/lib/rag.functions");
-  const { text } = await ocrPages({ data: { images } });
-  return text.trim() || embedded;
+  const { pages } = await ocrPages({ data: { images } });
+  const ocrText = joinPages(
+    pages
+      .map((text, index) => ({ page: index + 1, text: text.trim() }))
+      .filter(({ text }) => text.length > 0),
+  );
+  return ocrText || embedded;
 }
 
 /** Photos / screenshots: downscale in the browser, then read with vision OCR. */
