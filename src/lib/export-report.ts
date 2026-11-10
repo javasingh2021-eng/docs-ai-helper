@@ -56,8 +56,13 @@ export async function exportPdf(doc: ReportDoc) {
     }
     y += 5;
   };
-  const writeHeading = (text: string) => {
-    addPageIfNeeded(34);
+  const writeHeading = (text: string, followingText = "") => {
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(11);
+    const followingLines = followingText
+      ? (pdf.splitTextToSize(followingText.trim(), contentWidth) as string[]).length
+      : 1;
+    addPageIfNeeded(34 + followingLines * 14.85 + 12);
     y += 8;
     writeParagraph(text, 14, { bold: true, color: 25 });
   };
@@ -81,11 +86,13 @@ export async function exportPdf(doc: ReportDoc) {
   if (doc.category) writeParagraph(`Category: ${doc.category}`, 10, { color: 75 });
   if (doc.tags?.length) writeParagraph(`Keywords: ${doc.tags.join(", ")}`, 10, { color: 75 });
 
-  writeHeading("Overview");
-  writeParagraph(doc.rich_summary || doc.summary || "No summary available.");
+  const overview = doc.rich_summary || doc.summary || "No summary available.";
+  writeHeading("Overview", overview);
+  writeParagraph(overview);
 
   if (doc.section_summaries?.length) {
-    writeHeading("Summary by section");
+    const firstSection = doc.section_summaries[0];
+    writeHeading("Summary by section", firstSection ? `${firstSection.title}\n${firstSection.summary}` : "");
     for (const section of doc.section_summaries) {
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(11);
@@ -101,12 +108,13 @@ export async function exportPdf(doc: ReportDoc) {
   }
 
   if (doc.key_takeaways?.length) {
-    writeHeading("Key takeaways");
+    writeHeading("Key takeaways", `${1}. ${doc.key_takeaways[0] ?? ""}`);
     doc.key_takeaways.forEach((takeaway, index) => writeParagraph(`${index + 1}. ${takeaway}`));
   }
 
   if (doc.key_terms?.length) {
-    writeHeading("Key terms");
+    const firstTerm = doc.key_terms[0];
+    writeHeading("Key terms", firstTerm ? `${firstTerm.term}: ${firstTerm.definition}` : "");
     for (const item of doc.key_terms) {
       writeParagraph(`${item.term}: ${item.definition}`);
     }
