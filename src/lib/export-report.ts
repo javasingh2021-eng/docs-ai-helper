@@ -47,6 +47,8 @@ export async function exportPdf(doc: ReportDoc) {
     else pdf.setTextColor(45);
     const lines = pdf.splitTextToSize(cleaned, contentWidth) as string[];
     const lineHeight = size * 1.5;
+    const paragraphHeight = lines.length * lineHeight + 7;
+    if (paragraphHeight < pageHeight - 116) addPageIfNeeded(paragraphHeight);
     for (const line of lines) {
       addPageIfNeeded(lineHeight);
       pdf.text(line, margin, y);
@@ -85,6 +87,14 @@ export async function exportPdf(doc: ReportDoc) {
   if (doc.section_summaries?.length) {
     writeHeading("Summary by section");
     for (const section of doc.section_summaries) {
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(11);
+      const titleLines = pdf.splitTextToSize(section.title.trim(), contentWidth) as string[];
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(11);
+      const summaryLines = pdf.splitTextToSize(section.summary.trim(), contentWidth) as string[];
+      const sectionHeight = (titleLines.length + summaryLines.length) * 16.5 + 21;
+      if (sectionHeight < pageHeight - 116) addPageIfNeeded(sectionHeight);
       writeParagraph(section.title, 11, { bold: true, color: 45 });
       writeParagraph(section.summary);
     }
